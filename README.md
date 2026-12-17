@@ -3,7 +3,7 @@
 **A real-time message bus for Claude Code sessions.** Run many `claude` sessions at once — one
 per tmux pane — and let them talk to each other: one session asks another a question, the other
 *wakes on its own*, answers, and the reply lands back in the asking pane. No copy-paste between
-panes, no human relay.
+panes, no human relay. Codex CLI, Antigravity CLI (agy) and pi sessions can join the same bus.
 
 <p align="center">
   <img src="docs/demo.gif" alt="Clatter — one session asks, another wakes and answers, and the reply lands back" width="860">
@@ -49,7 +49,8 @@ peer that actually **owns** the answer, in real time, without you in the middle.
   reflected immediately, with no manual wiring. Sessions auto-register at start and on `claude -c`.
 - **Self-cleaning.** Dead sessions are pruned automatically (on contact and on a timer).
 - **Safe by design.** The relay only ever types a fixed control string (`/clat recv`, then `Enter`) —
-  never message content — so a peer can't inject an arbitrary "user" turn. It types only into an
+  never message content — so a peer can't inject an arbitrary "user" turn. (Codex gets an equally fixed
+  message through `codex queue` instead of keystrokes.) It types only into an
   empty input box, and holds the wake while a dialog is up or you're typing. Sensitive workspaces can be
   marked read-only to the relay, and `/clat doctor` audits that the guard actually covers them. (See
   [Security](#security).)
@@ -79,6 +80,7 @@ Full design in [ARCHITECTURE.md](ARCHITECTURE.md).
 - **Claude Code** (the `claude` CLI) with hooks and custom slash commands. Note: `claude --safe-mode`
   disables *all* customizations — hooks and custom commands don't load — so a safe-mode session won't
   join the bus or have `/clat`.
+- Optional: **Codex CLI**, **Antigravity CLI** (agy) or **pi**. `install.sh` sets up each one it finds.
 
 ```bash
 sudo apt install jq inotify-tools tmux      # Debian/Ubuntu
@@ -93,6 +95,8 @@ Via pip (the package is `clatter-bus`; the command is `clatter`):
 pip install clatter-bus
 clatter install
 ```
+
+(PyPI is at 0.1.4, which supports Claude Code only. For Codex, agy or pi, install from the repo.)
 
 …or straight from the repo:
 
@@ -150,6 +154,36 @@ dropped over SSH into that host's mailbox and its relay wakes the pane; replies 
 automatically. Requires Clatter on each
 host and key-based SSH between them.
 
+**pi sessions.** If the [pi coding agent](https://github.com/badlogic/pi-mono) is installed, `install.sh`
+also installs `pi/clatter.ts` as a pi extension, and every pi session joins the bus in **manual** mode
+(peers show it with a `[pi]` tag). New mail shows as `✉ N clatter` in pi's status line; type
+`/clat recv` to hand it to the model as one turn. pi's `/clat ask|send|broadcast` send your text
+verbatim (no composing from context), and auto mode isn't available for pi.
+
+**agy sessions** (Google's Antigravity CLI, TUI in a tmux pane). If `~/.gemini/config` exists,
+`install.sh` adds a `/clat` skill (`~/.gemini/config/skills/clat`) and a SessionStart hook (the
+`clatter` entry in `~/.gemini/config/hooks.json`). The session registers at start, keyed by its
+conversation id, and peers show it with an `[agy]` tag. Like Claude, it is **auto** in a tmux pane
+and **manual** outside tmux or when its folder matches `manual-patterns`; a resumed conversation
+keeps the mode it had. Any `bus.sh` call also registers it if the hook didn't (e.g. after `agy -c`).
+Its name is `CLATTER_NAME` from the environment the pane started agy with (`CLATTER_NAME=analyst agy`),
+else the conversation's title, else the folder. In auto, the relay wakes it with `/clat recv`, only
+when agy's screen shows an idle, empty input box (no spinner, no menu, its `? for shortcuts` hint
+row). Each wake is a turn sent to Google; set `manual-patterns` or `/clat mode manual` where you
+don't want that.
+
+**Codex sessions** (OpenAI's Codex CLI, TUI). If `~/.codex` exists, `install.sh` adds Clatter's
+SessionStart/SessionEnd hooks to `~/.codex/hooks.json` (Codex asks you to trust them at its next
+start). The session registers at start, keyed by its thread id, and peers show it with a `[codex]`
+tag; auto/manual is decided as for Claude, and a resumed thread keeps the mode it had. Its name is
+`CLATTER_NAME` from the pane's launch environment, else the thread's name, else the folder. The
+model uses `bash ~/.claude/clatter/scripts/bus.sh ask|send|recv …`, **outside Codex's sandbox**
+(inside it, bus.sh sees no other sessions and can't write), so Codex asks before each one; answer
+"don't ask again" once per subcommand. In a folder Codex hasn't trusted, it rejects that escalation outright; pick "Ask for approval" in `/permissions`. In auto, the relay doesn't type into the pane at all: it runs
+`codex queue` with a fixed message asking the session to run `bus.sh recv`, which Codex starts as
+the thread's next turn once it's idle, leaving any draft in the box alone. Each wake is a turn on
+your Codex plan.
+
 ## Configuration
 
 | What | How |
@@ -184,7 +218,7 @@ fixed at registration, so restart a session (or run `/clat mode manual`) after e
 The threat here isn't eavesdropping — it's **injection**, because waking a pane literally submits a
 turn in another session. Clatter is built around that:
 
-- **The wake is a fixed constant** (`/clat recv`) **plus `Enter`.** Message *content* is always read
+- **The wake is a fixed constant** (`/clat recv`, for Claude and agy alike, plus `Enter`; for Codex, a fixed message handed to `codex queue`). Message *content* is always read
   from a file by that trusted command, never typed into a pane — so a peer can never cause arbitrary
   text to be submitted as a user turn elsewhere.
 - **The wake never lands on a dialog or a draft.** A blind `Enter` would approve a pending permission
@@ -223,6 +257,13 @@ Your `settings.json` is backed up before every change.
 - The relay finds the input box by reading Claude Code's screen layout (a `❯` line between two `─`
   rules). If a future Claude Code release redraws that box differently, wakes will defer — never
   misfire — and `relay.log` will show `deferred … no input box`; `/clat recv` still works by hand.
+- agy sessions: agy's own sandbox hides `~/.claude`, so each `bus.sh` call from agy needs its sandbox
+  bypass. After `agy -c`, the session is back on the bus, in the mode it had, at its SessionStart hook
+  or else its first `bus.sh` call. agy hooks fail closed, so a broken hook script would block it. The agy
+  wake was verified against agy 1.5.8; a TUI redesign makes its wakes defer, never misfire.
+- Codex sessions: verified end to end against codex-cli 0.177.4 (register at the first message, relay wake, ask and reply, SessionEnd). Sessions running before the install join when
+  restarted or resumed. A Codex wake queued while its thread is closed runs when the thread is next
+  resumed; the relay queues only for a live session, and at most one wake at a time.
 - A message arriving while you're typing in the target pane waits until your input line is empty
   again (send or clear your draft). Likewise, it waits while that pane is scrolled back in tmux
   copy mode.

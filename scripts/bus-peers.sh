@@ -11,6 +11,7 @@ shopt -s nullglob
 if [ "${1:-}" = "--json" ]; then
   bus_local_roster | while IFS="$(printf '\t')" read -r sid pid mode name; do
     desc="$(jq -r '.desc // ""' "$BUS_REG/$sid.json" 2>/dev/null || true)"
+  h="$(jq -r '.harness // "claude"' "$BUS_REG/$sid.json" 2>/dev/null || true)"; [ "$h" = claude ] || desc="[$h]${desc:+ $desc}"
     jq -cn --arg name "$name" --arg sid "$sid" --arg machine "$BUS_SELF_MACHINE" --arg mode "$mode" --arg desc "$desc" \
       '{name:$name, sessionId:$sid, machine:$machine, mode:$mode, desc:$desc, alive:true}'
   done
@@ -22,6 +23,7 @@ row NAME MACHINE ALIVE MODE DESC
 
 bus_local_roster | while IFS="$(printf '\t')" read -r sid pid mode name; do
   desc="$(jq -r '.desc // ""' "$BUS_REG/$sid.json" 2>/dev/null || true)"
+  h="$(jq -r '.harness // "claude"' "$BUS_REG/$sid.json" 2>/dev/null || true)"; [ "$h" = claude ] || desc="[$h]${desc:+ $desc}"
   row "$name" "$BUS_SELF_MACHINE" yes "$mode" "$desc"
 done
 

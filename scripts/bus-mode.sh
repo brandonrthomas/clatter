@@ -21,10 +21,24 @@ if [ -z "$want" ]; then
   echo "current mode: $cur  (session $sid)"; exit 0
 fi
 case "$want" in auto|manual) ;; *) echo "usage: /clat mode [auto|manual]" >&2; exit 1 ;; esac
-if [ "$want" = "$cur" ]; then echo "already $cur"; exit 0; fi
+# agy, codex: remember the mode for this conversation (the mailbox outlives a pruned entry), so a resumed
+# session (agy -c) keeps it when bus.sh registers it again. Also on "already": an entry may have
+# been set some other way.
+save_mode() {
+  case "$(jq -r '.harness // "claude"' "$f")" in agy|codex) ;; *) return 0 ;; esac
+  mkdir -p "$BUS_MBX/$sid"; printf '%s\n' "$want" > "$BUS_MBX/$sid/.mode"
+}
+if [ "$want" = "$cur" ]; then save_mode; echo "already $cur"; exit 0; fi
+if [ "$want" = auto ]; then
+  case "$(jq -r '.harness // "claude"' "$f")" in
+    claude|agy|codex) ;;   # the relay can wake these (a screen check for claude/agy; codex queue)
+    *) echo "auto mode is only supported for Claude Code, agy and Codex sessions; this one stays manual (read with /clat recv)." >&2; exit 1 ;;
+  esac
+fi
 
 tmp="$f.tmp.$$"
 jq --arg m "$want" '.mode=$m' "$f" > "$tmp" && mv "$tmp" "$f"
+save_mode
 echo "mode: $cur -> $want  (session $sid)"
 [ "$want" = manual ] && echo "  the relay will no longer wake this session — drain it yourself with /clat recv."
 [ "$want" = auto ]   && echo "  the relay may now wake this session (requires it to be in a tmux pane)."

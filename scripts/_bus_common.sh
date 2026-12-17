@@ -34,6 +34,35 @@ bus_find_claude_pid() {
   return 1
 }
 
+# Walk up from $1 (default $$) to the nearest bus participant and echo "<harness> <pid>": a `claude`
+# process ("claude"), a `pi` process ("pi", the pi coding agent; its Clatter extension registers
+# that pid) or an `antigravity` process ("agy", the Antigravity CLI: its `agy` wrapper execs that
+# binary, and its shell tool's commands are its children), or a `codex` process ("codex", the Codex CLI
+# pane: it runs its hooks and its unsandboxed commands; its shared `codex app-server` daemon matches
+# too, but no entry holds that pid). The NEAREST ancestor wins, so a claude started inside pi (or agy
+# inside claude) keeps its own identity. Identity is never taken from an env var or flag: callers
+# can't choose who they are.
+bus_find_self() {
+  local pid="${1:-$$}" args prog ppid
+  while [ -n "$pid" ] && [ "$pid" -gt 1 ]; do
+    args=$(ps -o args= -p "$pid" 2>/dev/null)
+    # Match the program name only (or the script a `node` runs, e.g. pi's #!/usr/bin/env node), never
+    # text further along: bus.sh's own args carry the message, which may mention any path.
+    prog="${args%% *}"
+    case "$prog" in node|*/node) prog="${args#"$prog"}"; prog="${prog# }"; prog="${prog%% *}" ;; esac
+    case "$prog" in
+      claude|*/claude) echo "claude $pid"; return 0 ;;
+      pi|*/pi) echo "pi $pid"; return 0 ;;
+      antigravity|*/antigravity) echo "agy $pid"; return 0 ;;
+      codex|*/codex) echo "codex $pid"; return 0 ;;
+    esac
+    ppid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')
+    [ -z "$ppid" ] && break
+    pid="$ppid"
+  done
+  return 1
+}
+
 # pid -> /dev/pts/N ; empty/fail if none
 bus_pid_to_tty() {
   local t; t=$(ps -o tty= -p "$1" 2>/dev/null | tr -d ' ')
@@ -61,10 +90,40 @@ bus_is_uuid() {
   return 1
 }
 
+# An agy process's conversation lock: <data dir>/presence/<conversation id>.lock, which it holds open
+# from its first message on (also after -c). Echoes the lock's path; fails if it holds none yet.
+bus_agy_lock_of_pid() {
+  local fd t
+  for fd in /proc/"$1"/fd/*; do
+    t="$(readlink "$fd" 2>/dev/null)" || continue
+    case "$t" in */presence/*.lock) bus_is_uuid "$(basename "$t" .lock)" && { printf '%s\n' "$t"; return 0; } ;; esac
+  done
+  return 1
+}
+
 # This session's own sessionId: via its claude pid's Claude session file, else its registry entry.
+# Under pi (see bus_find_self) it's the registry entry the pi extension wrote for that pid. Under agy
+# it's the conversation id of the lock the agy process holds (so it needs no registry entry). Under
+# codex it's the entry its SessionStart hook wrote for that pid. (A command inside Codex's sandbox
+# has its own pid namespace, so it finds no codex ancestor and has no identity: bus.sh must run
+# outside that sandbox, where its commands are the pane codex process's children.)
 bus_self_sid() {
-  local pid sid f
-  pid="$(bus_find_claude_pid "${1:-$$}" || true)"; [ -n "$pid" ] || return 1
+  local self harness pid sid f
+  self="$(bus_find_self "${1:-$$}" || true)"; [ -n "$self" ] || return 1
+  harness="${self%% *}"; pid="${self#* }"
+  if [ "$harness" = "agy" ]; then
+    f="$(bus_agy_lock_of_pid "$pid")" || return 1
+    basename "$f" .lock; return 0
+  fi
+  if [ "$harness" = "pi" ] || [ "$harness" = "codex" ]; then
+    for f in "$BUS_REG"/*.json; do
+      [ -e "$f" ] || continue
+      [ "$(jq -r '.pid' "$f" 2>/dev/null)" = "$pid" ] || continue
+      [ "$(jq -r '.harness // "claude"' "$f" 2>/dev/null)" = "$harness" ] || continue
+      jq -r '.sessionId' "$f"; return 0
+    done
+    return 1
+  fi
   sid="$(bus_sessionid_of_pid "$pid")"; [ -n "$sid" ] && { echo "$sid"; return 0; }
   for f in "$BUS_REG"/*.json; do
     [ -e "$f" ] || continue
@@ -93,15 +152,58 @@ bus_title_of_sid() {
   done
 }
 
+# A pi session's current name: the latest `session_info` record in its session file (pi writes one
+# on /name or setSessionName; a record with no name clears it). Empty if unnamed.
+bus_pi_name_of_file() {
+  [ -f "$1" ] || return 0
+  grep -a '"type":"session_info"' "$1" 2>/dev/null \
+    | jq -Rr 'fromjson? | select(.type=="session_info") | (.name // "")' 2>/dev/null | tail -1 || true
+}
+
+# An agy conversation's title: title:"…" in its annotations/<id>.pbtxt (empty if none yet).
+bus_agy_title_of_file() {
+  [ -f "$1" ] || return 0
+  head -c 65536 "$1" 2>/dev/null | grep -ao 'title:"\([^"\\]\|\\.\)*"' | head -1 \
+    | sed 's/^title:"//; s/"$//; s/\\\(["\\]\)/\1/g' || true
+}
+
+# A Codex thread's name (Codex's title, or /rename's): the last session_index.jsonl record for it.
+bus_codex_name_of_sid() {
+  local idx="${CODEX_HOME:-$HOME/.codex}/session_index.jsonl"
+  [ -n "$1" ] && [ -f "$idx" ] || return 0
+  grep -aF "\"$1\"" "$idx" 2>/dev/null \
+    | jq -Rr --arg id "$1" 'fromjson? | select(.id==$id) | (.thread_name // "")' 2>/dev/null | tail -1 || true
+}
+
+# CLATTER_NAME from the environment process $1 was started with (set by whoever launched the pane;
+# the session's own commands can't change it). Only that one variable is ever read out.
+bus_launch_name_of_pid() {
+  tr '\0' '\n' 2>/dev/null < "/proc/$1/environ" | sed -n 's/^CLATTER_NAME=//p' | head -1 || true
+}
+
 # Live name resolution order: transcript custom-title > Claude session-file .name > cwd basename.
+# pi sessions (registry harness=="pi"): pi session-file name > cwd basename.
+# agy sessions: CLATTER_NAME at launch > conversation title (sessionFile = its .pbtxt) > cwd basename.
+# codex sessions: CLATTER_NAME at launch > thread name in $CODEX_HOME/session_index.jsonl > cwd basename.
 # For a registry entry file:
 bus_display_name() {   # $1 = path to registry <sessionId>.json
-  local sid pid cwd n=""
+  local sid pid cwd harness n=""
   sid="$(jq -r '.sessionId' "$1" 2>/dev/null || true)"
   pid="$(jq -r '.pid' "$1" 2>/dev/null || true)"
   cwd="$(jq -r '.cwd // ""' "$1" 2>/dev/null || true)"
-  [ -n "$sid" ] && n="$(bus_title_of_sid "$sid")"
-  [ -n "$n" ] || n="$(bus_name_of_pid "$pid")"
+  harness="$(jq -r '.harness // "claude"' "$1" 2>/dev/null || true)"
+  if [ "$harness" = "pi" ]; then
+    n="$(bus_pi_name_of_file "$(jq -r '.sessionFile // ""' "$1" 2>/dev/null || true)")"
+  elif [ "$harness" = "agy" ]; then
+    n="$(bus_launch_name_of_pid "$pid")"
+    [ -n "$n" ] || n="$(bus_agy_title_of_file "$(jq -r '.sessionFile // ""' "$1" 2>/dev/null || true)")"
+  elif [ "$harness" = "codex" ]; then
+    n="$(bus_launch_name_of_pid "$pid")"
+    [ -n "$n" ] || n="$(bus_codex_name_of_sid "$sid")"
+  else
+    [ -n "$sid" ] && n="$(bus_title_of_sid "$sid")"
+    [ -n "$n" ] || n="$(bus_name_of_pid "$pid")"
+  fi
   [ -n "$n" ] || { [ -n "$cwd" ] && n="$(basename "$cwd")"; }
   [ -n "$n" ] || n="$sid"
   printf '%s\n' "$n"
@@ -110,8 +212,13 @@ bus_display_name() {   # $1 = path to registry <sessionId>.json
 # This session's own live name (same resolution order).
 bus_self_name() {
   local pid sid n=""
-  pid="$(bus_find_claude_pid "$$" || true)"
   sid="$(bus_self_sid || true)"
+  case "$(bus_find_self "$$" || true)" in
+    pi\ *|agy\ *|codex\ *)
+      [ -n "$sid" ] && [ -f "$BUS_REG/$sid.json" ] && { bus_display_name "$BUS_REG/$sid.json"; return 0; }
+      basename "$(pwd)"; return 0 ;;
+  esac
+  pid="$(bus_find_claude_pid "$$" || true)"
   [ -n "$sid" ] && n="$(bus_title_of_sid "$sid")"
   [ -n "$n" ] || n="$(bus_name_of_pid "$pid")"
   [ -n "$n" ] || n="$(basename "$(pwd)")"
@@ -195,6 +302,34 @@ bus_screen_input_line() {
     }'
 }
 
+# agy's input box, from agy 1.5.8 screens (captures in test/fixtures/tui/): a ">"
+# line at column 0 between two `─` rules. Unlike Claude's, the box stays drawn while agy works, so
+# a braille spinner row ("⣾  Generating...") anywhere means busy; a live menu (approval, trust,
+# /model, the slash list) shows a "↑/↓ Navigate" hint below the box, or replaces it. An empty box
+# shows a placeholder, printed as "". With $1 = "idle" the bottom row must also be agy's idle hint
+# ("? for shortcuts"; busy and menus show "esc to cancel"). Same output contract as
+# bus_screen_input_line. Run bytewise (C locale) so the UTF-8 byte patterns match in any locale.
+bus_agy_screen_input_line() {
+  LC_ALL=C awk -v want_idle="${1:-}" '
+    function rule(s) { return (s ~ /^───/ && s ~ /─$/) }
+    { gsub(/\302\240/, " "); sub(/[ \t]+$/, ""); l[NR] = $0 }
+    END {
+      for (i = NR - 1; i >= 2; i--)
+        if ((l[i] == ">" || l[i] ~ /^> /) && rule(l[i-1]) && rule(l[i+1])) break
+      if (i < 2) exit 1
+      for (j = 1; j <= NR; j++) if (l[j] ~ /^\342[\240-\243][\200-\277]  [^ ]/) exit 1
+      for (j = i + 2; j <= NR; j++) if (index(l[j], "↑/↓ Navigate")) exit 1
+      if (want_idle != "") {
+        for (j = NR; j > i + 1 && l[j] == ""; j--) ;
+        if (j <= i + 1 || l[j] !~ /^\? for shortcuts/) exit 1
+      }
+      t = l[i]; sub(/^> ?/, "", t)
+      # shortcut: only the Auto-mode placeholder is known; other modes read as a draft (defer), add them when seen
+      if (t == "Auto mode: edits & safe commands auto-approved (shift+tab to cycle)") t = ""
+      print t; exit 0
+    }'
+}
+
 # --- registration lifecycle ----------------------------------------------------------------
 # Classify a session's mode: manual if its cwd matches a manual-pattern OR it isn't in a tmux pane
 # (nothing for the relay to wake); auto otherwise. $1 = cwd, $2 = claude pid. Shared by the
@@ -205,6 +340,21 @@ bus_classify_mode() {
   tty="$(bus_pid_to_tty "$pid" 2>/dev/null || true)"
   pane=""; [ -n "$tty" ] && pane="$(bus_tty_to_pane "$tty" 2>/dev/null || true)"
   [ -n "$pane" ] && printf 'auto\n' || printf 'manual\n'
+}
+
+# Mode for an agy session: keep any mode saved for this conversation (its dead entry's, else
+# mailbox/<id>/.mode written by bus-mode.sh), otherwise classify like Claude (auto in tmux unless
+# cwd matches manual-patterns). Shared by the SessionStart hook and bus.sh self-heal.
+bus_agy_mode() {
+  local sid="$1" cwd="$2" pid="$3" m=""
+  if [ -n "$sid" ]; then
+    m="$(jq -r '.mode // empty' "$BUS_REG/$sid.json" 2>/dev/null || true)"
+    [ -n "$m" ] || m="$(head -1 "$BUS_MBX/$sid/.mode" 2>/dev/null || true)"
+  fi
+  case "$m" in
+    auto|manual) printf '%s\n' "$m"; return 0 ;;
+  esac
+  bus_classify_mode "$cwd" "$pid"
 }
 
 # Remove a session's registry entry on SessionEnd — but ONLY if no other LIVE process still has the

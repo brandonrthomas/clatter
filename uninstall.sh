@@ -19,6 +19,13 @@ systemctl --user daemon-reload
 say "services stopped + removed"
 
 rm -f "$CMDS/clat.md"
+command -v pi >/dev/null 2>&1 && pi remove "$DEST/pi/clatter.ts" >/dev/null 2>&1 || true
+GEM="$HOME/.gemini/config"
+rm -rf "$GEM/skills/clat"
+if [ -f "$GEM/hooks.json" ] && jq -e 'has("clatter")' "$GEM/hooks.json" >/dev/null 2>&1; then
+  cp "$GEM/hooks.json" "$GEM/hooks.json.bak-$(date +%Y%m%d-%H%M%S)"
+  jq 'del(.clatter)' "$GEM/hooks.json" > "$GEM/hooks.json.tmp" && mv "$GEM/hooks.json.tmp" "$GEM/hooks.json"
+fi
 say "removed /clat command"
 
 if [ -f "$SETTINGS" ]; then
@@ -34,11 +41,23 @@ if [ -f "$SETTINGS" ]; then
   ' "$SETTINGS" > "$SETTINGS.tmp" && mv "$SETTINGS.tmp" "$SETTINGS"
   say "removed Clatter hooks (backup saved)"
 fi
+CX="${CODEX_HOME:-$HOME/.codex}"
+if [ -f "$CX/hooks.json" ]; then
+  cp "$CX/hooks.json" "$CX/hooks.json.bak-$(date +%Y%m%d-%H%M%S)"
+  REG="bash $DEST/scripts/bus-hook-register.sh"; DEREG="bash $DEST/scripts/bus-hook-deregister.sh"
+  jq --arg reg "$REG" --arg dereg "$DEREG" '
+    def drop($ev; $c): .hooks[$ev] = ((.hooks[$ev] // []) | map(select(.hooks | map(.command) | index($c) | not)));
+    drop("SessionStart"; $reg) | drop("SessionEnd"; $dereg)
+    | (if (.hooks.SessionStart // []) == [] then del(.hooks.SessionStart) else . end)
+    | (if (.hooks.SessionEnd   // []) == [] then del(.hooks.SessionEnd)   else . end)
+  ' "$CX/hooks.json" > "$CX/hooks.json.tmp" && mv "$CX/hooks.json.tmp" "$CX/hooks.json"
+  say "removed Clatter hooks from $CX/hooks.json (backup saved)"
+fi
 
 if [ "$PURGE" = "1" ]; then
   rm -rf "$DEST"; say "purged $DEST (registry, mailbox, code)"
 else
-  rm -rf "$DEST/scripts" "$DEST/relay"
+  rm -rf "$DEST/scripts" "$DEST/relay" "$DEST/pi"
   say "removed code from $DEST (kept registry/mailbox/manual-patterns; use --purge to delete all)"
 fi
 echo "Done."

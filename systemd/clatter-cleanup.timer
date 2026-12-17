@@ -2,9 +2,10 @@
 Description=Periodic Clatter registry cleanup
 
 [Timer]
-OnBootSec=2min
+# OnActiveSec (from timer start, so every login or restart arms it), not OnBootSec: a user manager
+# started after boot+2min left both triggers unset and the timer "elapsed" (2026-11-22 to 12-13).
+OnActiveSec=2min
 OnUnitActiveSec=5min
-Persistent=true
 
 [Install]
 WantedBy=timers.target

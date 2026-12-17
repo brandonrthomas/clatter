@@ -195,3 +195,87 @@ An alternative is to resume the target session headlessly (`claude -c -p "…"`)
 a turn the live interactive pane never renders and races the session's transcript — wrong when a
 human is watching that pane. `send-keys` drives the *real* session the user is looking at, so the
 exchange shows up as visible turns in both panes.
+
+## Other harnesses: pi
+
+A pi coding-agent session joins through an in-process extension (`pi/clatter.ts`), not hooks:
+
+- **Registration.** `session_start` registers the pi process's own pid with `harness:"pi"`,
+  `mode:"manual"` and `sessionFile` (pi's session JSONL); `session_shutdown` removes the entry if it
+  still holds that pid. A missing `harness` field means `claude`, so existing entries stay valid. pi
+  session ids are UUIDs, so they pass the `[A-Za-z0-9_-]` key check unchanged.
+- **Identity.** `bus_find_self` walks the ancestry to the nearest `claude` **or** `pi` process (judged by
+  the program name only, or the script a `node` runs, e.g. `node …/bin/pi`: never text further along a
+  command line, since `bus.sh`'s own args carry the message, which may mention any path); for pi,
+  `bus_self_sid` is the registry entry with that pid and `harness:"pi"`. So `/clat` from the extension
+  and the model's own bash calls (e.g. a reply via `bus-send.sh`) resolve to the session, and nothing
+  can claim an identity through an env var or flag. The nearest ancestor wins, so a claude inside pi
+  (or pi inside claude) keeps its own.
+- **Names.** The latest `session_info` record in the session file (pi's `/name`), else the cwd basename.
+- **No relay wakes.** The relay skips any non-Claude entry, even one marked `auto`: its screen check
+  (`bus_screen_input_line`) only understands Claude Code's TUI. The extension watches its own mailbox
+  and shows the unread count in pi's status line; `/clat recv` hands the rendered inbox to the model
+  as one turn, only when pi is idle. `/clat mode auto` is refused for pi. If auto ever comes, it
+  belongs in the extension (in-process delivery), never in send-keys.
+
+## Other harnesses: agy (Antigravity CLI)
+
+An agy TUI session joins through a SessionStart hook (`clatter` in `~/.gemini/config/hooks.json`, running
+`bus-hook-register.sh`) and has a `/clat` skill (`~/.gemini/config/skills/clat`); `install.sh` adds both
+when `~/.gemini/config` exists. agy's hooks fail closed, so the script always exits 0 with valid JSON
+(`{}` when it can't find a conversation id), and `bus.sh` self-heal remains the fallback.
+
+- **Identity.** agy's `agy` command execs a binary named `antigravity`, and its shell tool's commands
+  are that process's children, so `bus_find_self` stops there (harness `agy`). From its first message
+  on, the process holds `<data dir>/presence/<conversation id>.lock` open; `bus_self_sid` reads that
+  id from `/proc/<pid>/fd`. So the key is the conversation id (a UUID, stable across `-c`), and no env
+  var or flag can claim it.
+- **Registration.** The SessionStart hook reads the conversation id from the payload
+  (`conversationId`, else the lock), the cwd (`cwd`, else `workspacePaths[0]`, else `/proc`), and
+  `sessionFile` = `<data dir>/annotations/<id>.pbtxt` (from the lock's data dir, else from
+  `artifactDirectoryPath`'s `…/brain/…`). It registers harness `agy` and injects its note as
+  `injectSteps` (agy's form of Claude's `additionalContext`). Any `bus.sh` call does the same if the
+  entry is missing (the self-heal path) and prints the note once. Both use `bus_agy_mode`: a resumed
+  conversation keeps its mode (its dead entry's, else the one `bus-mode.sh` saved in
+  `mailbox/<id>/.mode`, which outlives a pruned entry); a new one is classified like Claude, auto in
+  tmux unless `manual-patterns` matches. Both re-register over an entry whose pid is dead, never over
+  a live holder. With no SessionEnd, the entry goes by pid pruning.
+- **Names.** `CLATTER_NAME` from the agy process's launch environment (only that variable is read),
+  else the `title:"…"` in its pbtxt, else the cwd basename.
+- **Wake** (auto mode only). The same constant as Claude, `/clat recv`, which the `/clat` skill
+  handles, under the same invariant: no sender data, Enter only after read-back, and take-back by
+  exact length. (Before the skill existed the wake was plain text, since a leading `/` opens agy's
+  slash list, where Enter selects.) `bus_agy_screen_input_line` needs a `>` line between two rules, no
+  braille spinner row anywhere (the box stays drawn while agy works, and typed text would be queued),
+  no `↑/↓ Navigate` hint below the box (approval, trust and `/model` menus; the slash list), and
+  before typing, the `? for shortcuts` idle hint as the bottom row. An empty box shows a placeholder;
+  only the Auto-mode one is known, so in other modes the wake defers as if a draft were typed. The
+  formats come from real agy 1.5.8 captures (`test/fixtures/tui/`).
+
+## Other harnesses: Codex CLI
+
+Facts from live probes on codex-cli 0.177.4. Each pane's TUI is a client of a shared
+`codex app-server` daemon. Codex runs its hooks, and every command it runs outside its sandbox, as
+children of the pane's own `codex` process. Sandboxed commands run in their own pid namespace: they
+see no host processes (so every peer looks dead) and can't write `~/.claude`.
+
+- **Identity.** `bus_find_self` stops at a `codex` process (harness `codex`). The daemon also matches,
+  but no entry ever holds its pid, so it is nobody's session. The key is the thread id, from the
+  SessionStart payload's `session_id`; `bus_self_sid` finds it as the codex entry holding that pid (as
+  for pi). Codex also sets `CODEX_THREAD_ID` on its commands, but identity never comes from an env var,
+  and inside the sandbox there's no host view anyway, so bus.sh must run outside it.
+- **Registration.** `bus-hook-register.sh` from `~/.codex/hooks.json` (Claude-shaped, so `install.sh`
+  merges it with the same jq): harness `codex`, the TUI's pid and cwd, mode by `bus_agy_mode` (a
+  resumed thread keeps its saved mode, else classified like Claude). A TUI that moves to another thread
+  (`/new`, `/resume`) drops its old thread's entry. The note goes out as Claude-style
+  `additionalContext`. SessionEnd runs `bus-hook-deregister.sh`. No self-heal: a session started
+  before the hooks joins on its next start or resume.
+- **Permissions.** Escalation needs the session's "Ask for approval" mode (or more). In a folder Codex hasn't trusted it auto-rejects escalation, so bus.sh can't run at all (seen live).
+- **Names.** `CLATTER_NAME` from the TUI's launch environment, else the last `thread_name` for the id
+  in `$CODEX_HOME/session_index.jsonl`, else the cwd basename.
+- **Wake** (auto only). No keystrokes: the relay runs `codex queue --thread=<id> --message=<constant>`,
+  where the constant is `clatter: new bus mail. Run (outside the sandbox): bash <scripts>/bus.sh recv — then answer any query it shows by running the reply command it gives.`, fixed per install. (Without the reply clause, a live Codex read a query and answered it in its pane but never sent the reply: Claude and agy get that instruction from their `/clat` command.)
+  Codex runs it as the thread's next turn once idle: after a running turn (not as a steer), never into
+  the user's draft, which stays in the box. To a closed thread it's stored and runs on resume, so the
+  relay queues only for a live pid. `codex queue` runs under `timeout 30` (`CLATTER_CODEX_TIMEOUT`), since it holds the wake lock every session shares. A queued wake reads all mail when it runs, so the relay drops
+  `mailbox/<id>/.wake-queued` and queues no other until `bus-recv.sh` removes it (or it's an hour old).

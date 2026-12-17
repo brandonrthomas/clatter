@@ -4,13 +4,13 @@ build-backend = "hatchling.build"
 
 [project]
 name = "clatter-bus"
-version = "0.1.4"
-description = "Real-time message bus for Claude Code sessions — one asks, another wakes and answers, hands-free."
+version = "0.3.0"
+description = "Real-time message bus for Claude Code sessions (and Codex, Antigravity CLI, pi) — one asks, another wakes and answers, hands-free."
 readme = "README.md"
 requires-python = ">=3.8"
 license = { text = "Apache-2.0" }
 authors = [{ name = "Brandon Thomas", email = "brandon.thomas.r@gmail.com" }]
-keywords = ["claude", "claude-code", "tmux", "message-bus", "agents", "ipc", "cli"]
+keywords = ["claude", "claude-code", "codex", "tmux", "message-bus", "agents", "ipc", "cli"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Environment :: Console",
@@ -37,6 +37,8 @@ packages = ["clatter"]
 [tool.hatch.build.targets.wheel.force-include]
 "scripts" = "clatter/_assets/scripts"
 "relay" = "clatter/_assets/relay"
+"pi" = "clatter/_assets/pi"
+"gemini" = "clatter/_assets/gemini"
 "systemd" = "clatter/_assets/systemd"
 "commands" = "clatter/_assets/commands"
 "install.sh" = "clatter/_assets/install.sh"
@@ -49,6 +51,8 @@ include = [
   "/clatter",
   "/scripts",
   "/relay",
+  "/pi",
+  "/gemini",
   "/systemd",
   "/commands",
   "/install.sh",
