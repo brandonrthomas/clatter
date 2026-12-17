@@ -1,5 +1,5 @@
 [Unit]
-Description=Clatter relay (wakes Claude Code panes on new messages via tmux)
+Description=Clatter relay (wakes Claude Code, agy and Codex sessions on new messages)
 After=default.target
 
 [Service]

@@ -1,5 +1,5 @@
 ---
-description: Clatter — talk to other Claude Code sessions
+description: Clatter — talk to other agent sessions (Claude Code, Codex, agy, pi)
 argument-hint: peers | ask <target> <what to say> | send <target> <what to say> | broadcast <what to say> | recv | clear | mode [auto|manual] | desc [text] | status | doctor
 allowed-tools: Bash(bash:*)
 ---

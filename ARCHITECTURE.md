@@ -1,6 +1,8 @@
 # Architecture
 
-Clatter is a per-machine message bus for interactive Claude Code sessions. This document covers
+Clatter is a per-machine message bus for interactive Claude Code sessions; Codex CLI, Antigravity CLI
+(agy) and pi sessions can join too. The main sections describe Claude Code, and the "Other harnesses"
+sections at the end cover what differs. This document covers
 how it works, the security model, and the design decisions behind it. For usage, see
 [README.md](README.md).
 
@@ -37,10 +39,16 @@ visited the asking pane. Real-time requires something that can wake an idle sess
 │   ├── bus-peers.sh          # list the registry with live names
 │   ├── bus-cleanup.sh        # prune dead-pid entries
 │   ├── bus-deregister.sh     # remove one entry
-│   ├── bus.sh                # /clat dispatcher (peers|ask|send|broadcast|recv|status)
-│   ├── bus-hook-register.sh  # SessionStart hook
+│   ├── bus-clear.sh          # archive the inbox unread  (backs /clat clear)
+│   ├── bus-mode.sh           # show/set auto|manual      (backs /clat mode)
+│   ├── bus-desc.sh           # show/set the description  (backs /clat desc)
+│   ├── bus-doctor.sh         # audit manual-patterns     (backs /clat doctor)
+│   ├── bus-namecheck.sh      # tell a session it was renamed onto a name in use
+│   ├── bus.sh                # /clat dispatcher (runs the scripts above)
+│   ├── bus-hook-register.sh  # SessionStart hook (Claude, agy, Codex)
 │   └── bus-hook-deregister.sh# SessionEnd hook
 ├── relay/clatter-relay.sh  # the daemon (systemd --user)
+├── pi/clatter.ts            # the pi extension
 ├── registry/<sessionId>.json # live sessions (pid-anchored; no name/pane id stored)
 ├── mailbox/<sessionId>/      # <epoch_ms>-<rand>.json messages + archive/
 ├── manual-patterns           # cwd globs that register manual (relay never types into them)
@@ -59,7 +67,7 @@ UUID, stable across `/rename` and `claude -c`) so a rename never re-keys anythin
 ```
 `pid` is the liveness anchor and what the relay resolves to a pane. **No name and no pane id are
 stored** — the name is resolved live (see Naming). `mode` is `auto` (relay may wake it) or `manual`
-(relay never types into it).
+(relay never types into it). Entries for other harnesses also carry `harness` (`agy`, `codex` or `pi`).
 
 ### Mailbox — `mailbox/<sessionId>/`
 Per-session inbox. Messages are JSON files named `<epoch_ms>-<rand>.json` (the message `id`).
@@ -90,13 +98,13 @@ are pruned on contact. Logs to `relay/relay.log`.
 passing any free-text payload as a single quoted argument so the shell never interprets it. Running
 through the agent (rather than raw shell) is also what lets `ask`/`send`/`broadcast` **compose** the
 message from the session's current context by default; a leading `*` sends the rest **verbatim**.
-Subcommands: `peers`, `ask`, `send`, `broadcast`, `status`, and `recv`. `recv` is what the relay's
+Subcommands: `peers`, `ask`, `send`, `broadcast`, `recv`, `clear`, `mode`, `desc`, `status` and `doctor`. `recv` is what the relay's
 wake types (it carries no free text).
 
 ## The wake invariant (security core)
 
 **The relay sends exactly two keystrokes via `send-keys`: the fixed literal `/clat recv`, then
-`Enter`.** Message content is always read from the mailbox file by that trusted command — never
+`Enter`.** (Codex gets no keystrokes: see its section below.) Message content is always read from the mailbox file by that trusted command — never
 typed into a pane. `/clat recv` self-resolves *which* session it is (by matching its own claude pid
 to a registry entry), so even the recipient's name never appears in the keystroke.
 
@@ -172,8 +180,8 @@ So `/clat peers`, `/clat status`, and `/clat ask <name>` always reflect the *cur
 session anywhere and the bus follows, with no re-keying (the key is the sessionId). Names may
 contain spaces and never touch a filesystem path or an SSH command line (those use the UUID), so
 there are no charset restrictions on them. Address a peer by its current name, or by a sessionId
-directly (what replies use); append `@machine` to force a host. Same-name collisions resolve to the
-first match — use `name@machine` or the sessionId to disambiguate.
+directly (what replies use); append `@machine` to force a host. Live sessions that share a
+name get a `-2`/`-3` suffix, in `/clat peers` and for addressing; the earliest keeps the bare name.
 
 ## Cross-machine
 

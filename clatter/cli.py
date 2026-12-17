@@ -14,7 +14,7 @@ def _assets() -> str:
 def main() -> None:
     p = argparse.ArgumentParser(
         prog="clatter",
-        description="Clatter — real-time message bus for Claude Code sessions. "
+        description="Clatter — real-time message bus for Claude Code sessions (and Codex, Antigravity CLI, pi). "
         "https://github.com/brandonrthomas/clatter",
     )
     p.add_argument(

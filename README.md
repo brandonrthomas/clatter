@@ -108,7 +108,8 @@ cd clatter
 
 Both run the same `install.sh` — it's idempotent. It copies the code to `~/.claude/clatter/`, installs the `/clat` slash
 command, wires `SessionStart`/`SessionEnd` hooks into `~/.claude/settings.json` (backing it up
-first, preserving everything else), and enables the relay + cleanup timer. Open new sessions (or
+first, preserving everything else), and enables the relay + cleanup timer. If Codex, agy or pi is
+installed, it sets that up too (see [Usage](#usage)). Open new sessions (or
 `claude -c` existing ones) and they'll join.
 
 ## Usage
@@ -179,7 +180,8 @@ tag; auto/manual is decided as for Claude, and a resumed thread keeps the mode i
 `CLATTER_NAME` from the pane's launch environment, else the thread's name, else the folder. The
 model uses `bash ~/.claude/clatter/scripts/bus.sh ask|send|recv …`, **outside Codex's sandbox**
 (inside it, bus.sh sees no other sessions and can't write), so Codex asks before each one; answer
-"don't ask again" once per subcommand. In a folder Codex hasn't trusted, it rejects that escalation outright; pick "Ask for approval" in `/permissions`. In auto, the relay doesn't type into the pane at all: it runs
+"don't ask again" once per subcommand. In a folder Codex hasn't trusted, it rejects that escalation outright; pick "Ask for approval" in
+`/permissions`. In auto, the relay doesn't type into the pane at all: it runs
 `codex queue` with a fixed message asking the session to run `bus.sh recv`, which Codex starts as
 the thread's next turn once it's idle, leaving any draft in the box alone. Each wake is a turn on
 your Codex plan.
@@ -247,7 +249,8 @@ rides your existing SSH keys.
 ./uninstall.sh --purge    # also delete ~/.claude/clatter entirely
 ```
 
-Your `settings.json` is backed up before every change.
+This also removes what it added for Codex, agy and pi. Your `settings.json`, and the Codex and agy
+hooks files, are backed up before every change.
 
 ## Status & limitations
 
@@ -281,7 +284,8 @@ session-file name, with fallback) including a rename, duplicate-name disambiguat
 **message-body safety** (shell metacharacters stay inert), target validation, reply routing, the
 manual-mode guard + `/clat doctor` (fail-open detection), the rename-collision notifier, `mode`/`desc`,
 discovery `--json`, broadcast, cleanup, and the relay's screen check (idle box, draft, permission
-prompt, `/model` picker) — against an isolated `CLATTER_ROOT` with fake session files. The relay's
+prompt, `/model` picker), plus Codex and agy registration, naming and wakes — against an isolated
+`CLATTER_ROOT` with fake session files. The relay's
 tmux wake and cross-machine SSH are integration paths, verified manually.
 
 ## License
