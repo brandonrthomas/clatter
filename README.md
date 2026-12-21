@@ -175,7 +175,9 @@ don't want that.
 
 **Codex sessions** (OpenAI's Codex CLI, TUI). If `~/.codex` exists, `install.sh` adds Clatter's
 SessionStart/SessionEnd hooks to `~/.codex/hooks.json` (Codex asks you to trust them at its next
-start). The session registers at start, keyed by its thread id, and peers show it with a `[codex]`
+start), and a `$clat` skill (`~/.codex/skills/clat`): `$clat peers`, `$clat ask <name> …`, the
+same subcommands as `/clat`. The session registers at its first message, keyed by its thread id, and
+peers show it with a `[codex]`
 tag; auto/manual is decided as for Claude, and a resumed thread keeps the mode it had. Its name is
 `CLATTER_NAME` from the pane's launch environment, else the thread's name, else the folder. The
 model uses `bash ~/.claude/clatter/scripts/bus.sh ask|send|recv …`, **outside Codex's sandbox**

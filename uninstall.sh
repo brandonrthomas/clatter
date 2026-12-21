@@ -42,6 +42,7 @@ if [ -f "$SETTINGS" ]; then
   say "removed Clatter hooks (backup saved)"
 fi
 CX="${CODEX_HOME:-$HOME/.codex}"
+rm -rf "$CX/skills/clat"
 if [ -f "$CX/hooks.json" ]; then
   cp "$CX/hooks.json" "$CX/hooks.json.bak-$(date +%Y%m%d-%H%M%S)"
   REG="bash $DEST/scripts/bus-hook-register.sh"; DEREG="bash $DEST/scripts/bus-hook-deregister.sh"

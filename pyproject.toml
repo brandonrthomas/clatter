@@ -39,6 +39,7 @@ packages = ["clatter"]
 "relay" = "clatter/_assets/relay"
 "pi" = "clatter/_assets/pi"
 "gemini" = "clatter/_assets/gemini"
+"codex" = "clatter/_assets/codex"
 "systemd" = "clatter/_assets/systemd"
 "commands" = "clatter/_assets/commands"
 "install.sh" = "clatter/_assets/install.sh"
@@ -53,6 +54,7 @@ include = [
   "/relay",
   "/pi",
   "/gemini",
+  "/codex",
   "/systemd",
   "/commands",
   "/install.sh",

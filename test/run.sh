@@ -437,6 +437,14 @@ incx "'$R/bus-hook-register.sh' < '$XD/pay' >/dev/null"
 eq  "codex resume: keeps saved manual"    "$(jq -r '.mode' "$CLATTER_ROOT/registry/$X2.json")" manual
 xpay "$X2" SessionEnd; incx "'$R/bus-hook-deregister.sh' < '$XD/pay'"
 eq  "codex SessionEnd: entry removed"     "$(xreg "$X2")" n
+# the $clat skill ships, and names only bus.sh subcommands that exist
+SK="$(cd "$R/.." && pwd)/codex/skills/clat/SKILL.md"
+has "codex skill: invoked as \$clat"       "$(sed -n '/^name:/p' "$SK")" "name: clat"
+has "codex skill: runs outside the sandbox" "$(cat "$SK")" "outside Codex's sandbox"
+has "codex skill: unregistered text matches bus.sh" "$(cat "$R/bus.sh")" "not registered on the bus"
+for c in peers status recv clear doctor mode desc ask send broadcast; do
+  grep -q "^ *$c)\|[|( ]$c[|)]" "$R/bus.sh" || no "codex skill: bus.sh has $c" "missing"
+done
 # Codex's Guardian (auto-review of escalations) is a subagent thread in the same codex process
 G=01a2feed-0000-7000-8000-00000000a11d
 xpay "$X"; incx "'$R/bus-hook-register.sh' < '$XD/pay' >/dev/null"

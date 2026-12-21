@@ -80,6 +80,8 @@ if [ -d "$CX" ]; then
   cp "$CX/hooks.json" "$CX/hooks.json.bak-$(date +%Y%m%d-%H%M%S)"
   jq --arg reg "$REG" --arg dereg "$DEREG" "$HOOKS_JQ" "$CX/hooks.json" > "$CX/hooks.json.tmp" && mv "$CX/hooks.json.tmp" "$CX/hooks.json"
   say "codex: hooks -> $CX/hooks.json (backup saved; Codex asks you to trust them at its next start)"
+  mkdir -p "$CX/skills/clat"; cp "$SRC"/codex/skills/clat/SKILL.md "$CX/skills/clat/"
+  say "codex: \$clat skill -> $CX/skills/clat"
   say "codex: bus.sh must run outside Codex's sandbox, so Codex asks before each bus.sh command;"
   say "       answer 'don't ask again' (p) once per subcommand to stop the prompts."
 fi

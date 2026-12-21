@@ -276,9 +276,14 @@ see no host processes (so every peer looks dead) and can't write `~/.claude`.
   merges it with the same jq): harness `codex`, the TUI's pid and cwd, mode by `bus_agy_mode` (a
   resumed thread keeps its saved mode, else classified like Claude). A TUI that moves to another thread
   (`/new`, `/resume`) drops its old thread's entry. The note goes out as Claude-style
-  `additionalContext`. SessionEnd runs `bus-hook-deregister.sh`. No self-heal: a session started
+  `additionalContext`. SessionEnd runs `bus-hook-deregister.sh`, which removes only the thread its
+  payload names. Subagent threads (Guardian, which reviews escalation requests, and spawned agents)
+  run in the same codex process: the register hook skips any thread whose rollout's first line says
+  `source.subagent` (codex-cli 0.179.0), so they never displace or end the pane's session. No self-heal: a session started
   before the hooks joins on its next start or resume.
 - **Permissions.** Escalation needs the session's "Ask for approval" mode (or more). In a folder Codex hasn't trusted it auto-rejects escalation, so bus.sh can't run at all (seen live).
+- **Commands.** Codex has no custom slash commands, so `install.sh` adds a `clat` skill
+  (`~/.codex/skills/clat`), invoked as `$clat <subcommand>`, with the same rules as `/clat`.
 - **Names.** `CLATTER_NAME` from the TUI's launch environment, else the last `thread_name` for the id
   in `$CODEX_HOME/session_index.jsonl`, else the cwd basename.
 - **Wake** (auto only). No keystrokes: the relay runs `codex queue --thread=<id> --message=<constant>`,
