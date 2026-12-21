@@ -42,6 +42,10 @@ elif [ "$harness" = "codex" ]; then
   cwd="$(printf '%s' "$payload" | jq -r '.cwd // empty' 2>/dev/null || true)"; [ -n "$cwd" ] || cwd="$(pwd)"
   sid="$(printf '%s' "$payload" | jq -r '.session_id // empty' 2>/dev/null || true)"
   [ -n "$sid" ] || exit 0
+  # A subagent thread (e.g. Guardian, which reviews escalations) runs in the same codex process: it
+  # isn't a session, and registering it would displace the pane's real thread.
+  tp="$(printf '%s' "$payload" | jq -r '.transcript_path // empty' 2>/dev/null || true)"
+  [ -f "$tp" ] && head -n1 "$tp" | jq -e '.payload.source | objects | has("subagent")' >/dev/null 2>&1 && exit 0
   # One TUI can move to another thread (/new, /resume): its old thread's entry goes.
   for f in "$BUS_REG"/*.json; do
     [ -e "$f" ] || continue

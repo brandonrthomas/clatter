@@ -437,6 +437,19 @@ incx "'$R/bus-hook-register.sh' < '$XD/pay' >/dev/null"
 eq  "codex resume: keeps saved manual"    "$(jq -r '.mode' "$CLATTER_ROOT/registry/$X2.json")" manual
 xpay "$X2" SessionEnd; incx "'$R/bus-hook-deregister.sh' < '$XD/pay'"
 eq  "codex SessionEnd: entry removed"     "$(xreg "$X2")" n
+# Codex's Guardian (auto-review of escalations) is a subagent thread in the same codex process
+G=01a2feed-0000-7000-8000-00000000a11d
+xpay "$X"; incx "'$R/bus-hook-register.sh' < '$XD/pay' >/dev/null"
+printf '{"type":"session_meta","payload":{"id":"%s","source":{"subagent":{"other":"guardian"}}}}\n' "$G" > "$XD/g.jsonl"
+jq -nc --arg s "$G" --arg c "$XD/w/cxwork" --arg t "$XD/g.jsonl" '{session_id:$s,cwd:$c,transcript_path:$t,hook_event_name:"SessionStart",source:"startup"}' > "$XD/pay"
+incx "'$R/bus-hook-register.sh' < '$XD/pay' > '$XD/og'"
+eq  "codex subagent start: not registered" "$(xreg "$G")" n
+eq  "codex subagent start: session stays"  "$(xreg "$X")" y
+eq  "codex subagent start: no bus note"    "$(cat "$XD/og")" ""
+xpay "$G" SessionEnd; incx "'$R/bus-hook-deregister.sh' < '$XD/pay'"
+eq  "codex subagent end: session stays"    "$(xreg "$X")" y
+xpay "$X" SessionEnd; incx "'$R/bus-hook-deregister.sh' < '$XD/pay'"
+eq  "codex SessionEnd: own thread removed" "$(xreg "$X")" n
 ( CLATTER_NAME=cxanalyst exec -a codex sleep 600 ) & xp2=$!; PIDS+=("$xp2")
 "$R/bus-register.sh" --sessionid "$X" --pid "$xp2" --cwd /x/cx --mode manual --harness codex >/dev/null
 eq  "codex: CLATTER_NAME at launch wins"  "$(bus_display_name_of "$X")" cxanalyst

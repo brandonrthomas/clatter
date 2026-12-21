@@ -7,6 +7,13 @@ set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$DIR/_bus_common.sh"
 
+self="$(bus_find_self "$$" || true)"
+if [ "${self%% *}" = codex ]; then
+  # One codex process runs several threads (subagents too): end only the thread the payload names.
+  sid="$(jq -r '.session_id // empty' 2>/dev/null || true)"
+  [ -n "$sid" ] && [ -f "$BUS_REG/$sid.json" ] && rm -f "$BUS_REG/$sid.json"
+  exit 0
+fi
 sid="$(bus_self_sid || true)"
 [ -n "$sid" ] && bus_deregister_sid "$sid" "$(bus_find_claude_pid "$$" || true)"
 exit 0
