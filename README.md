@@ -178,8 +178,9 @@ SessionStart/SessionEnd hooks to `~/.codex/hooks.json` (Codex asks you to trust 
 start), and a `$clat` skill (`~/.codex/skills/clat`): `$clat peers`, `$clat ask <name> …`, the
 same subcommands as `/clat`. The session registers at its first message, keyed by its thread id, and
 peers show it with a `[codex]`
-tag; auto/manual is decided as for Claude, and a resumed thread keeps the mode it had. Its name is
-`CLATTER_NAME` from the pane's launch environment, else the thread's name, else the folder. The
+tag. From codex-cli 0.179 it registers **manual**: Codex runs hooks in a daemon shared by all panes, so
+Clatter can't see whether it's in tmux. Use `$clat mode auto` to let the relay wake it; a resumed
+thread keeps the mode it had. Its name is the thread's name, else the folder. The
 model uses `bash ~/.claude/clatter/scripts/bus.sh ask|send|recv …`, **outside Codex's sandbox**
 (inside it, bus.sh sees no other sessions and can't write), so Codex asks before each one; answer
 "don't ask again" once per subcommand. In a folder Codex hasn't trusted, it rejects that escalation outright; pick "Ask for approval" in
@@ -266,9 +267,11 @@ hooks files, are backed up before every change.
   bypass. After `agy -c`, the session is back on the bus, in the mode it had, at its SessionStart hook
   or else its first `bus.sh` call. agy hooks fail closed, so a broken hook script would block it. The agy
   wake was verified against agy 1.5.8; a TUI redesign makes its wakes defer, never misfire.
-- Codex sessions: verified end to end against codex-cli 0.177.4 (register at the first message, relay wake, ask and reply, SessionEnd). Sessions running before the install join when
-  restarted or resumed. A Codex wake queued while its thread is closed runs when the thread is next
-  resumed; the relay queues only for a live session, and at most one wake at a time.
+- Codex sessions: ask, reply, the relay's wake and self-heal verified on codex-cli 0.179.0, with two panes
+  at once. A session joins at its first message, or at its next `bus.sh` call if it
+  was running before the install. A closed session stays listed for about a minute, until Codex ends its
+  thread. A Codex wake queued while its thread is closed runs when the thread is next
+  resumed; the relay queues at most one wake at a time.
 - A message arriving while you're typing in the target pane waits until your input line is empty
   again (send or clear your draft). Likewise, it waits while that pane is scrolled back in tmux
   copy mode.

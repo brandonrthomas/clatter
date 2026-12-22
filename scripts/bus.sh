@@ -37,6 +37,20 @@ case "$(bus_find_self "$$" 2>/dev/null || true)" in
       fi
     fi
     ;;
+  codex\ *)
+    # codex self-heal: the entry is missing or held by another pid (a daemon restart, or a session
+    # from before the hooks). Registered from its rollout, so subagent threads stay off the bus.
+    _sh_pid="$(bus_find_self "$$")"; _sh_pid="${_sh_pid#* }"
+    if _sh_sid="$(bus_codex_thread "$$" "$_sh_pid")" \
+       && [ "$(jq -r '.pid' "$BUS_REG/$_sh_sid.json" 2>/dev/null || true)" != "$_sh_pid" ]; then
+      _sh_roll="$(find "${CODEX_HOME:-$HOME/.codex}/sessions" \( -name "rollout-*-$_sh_sid.jsonl" -o -name "rollout-*-${_sh_sid}_*.jsonl" \) -print -quit 2>/dev/null || true)"
+      if [ -n "$_sh_roll" ] && ! bus_codex_is_subagent "$_sh_roll"; then
+        _sh_cwd="$(head -n1 "$_sh_roll" | jq -r '.payload.cwd // empty' 2>/dev/null || true)"; _sh_cwd="${_sh_cwd:-$(pwd)}"
+        "$DIR/bus-register.sh" --sessionid "$_sh_sid" --pid "$_sh_pid" --cwd "$_sh_cwd" \
+          --mode "$(bus_agy_mode "$_sh_sid" "$_sh_cwd" "$_sh_pid")" --harness codex >/dev/null 2>&1 || true
+      fi
+    fi
+    ;;
 esac
 
 cmd="${1:-status}"; shift || true

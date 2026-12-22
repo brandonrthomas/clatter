@@ -38,16 +38,18 @@ if [ "$harness" = "agy" ]; then
   self_sid="$sid"
   [ -n "$self_sid" ] || { printf '{}\n'; exit 0; }
 elif [ "$harness" = "codex" ]; then
-  # Codex runs hooks in the pane's own codex process (not its shared daemon), so $pid is the TUI.
+  # $pid is Codex's shared daemon (codex-cli 0.179) or, before that, the pane's own codex process.
   cwd="$(printf '%s' "$payload" | jq -r '.cwd // empty' 2>/dev/null || true)"; [ -n "$cwd" ] || cwd="$(pwd)"
   sid="$(printf '%s' "$payload" | jq -r '.session_id // empty' 2>/dev/null || true)"
   [ -n "$sid" ] || exit 0
-  # A subagent thread (e.g. Guardian, which reviews escalations) runs in the same codex process: it
-  # isn't a session, and registering it would displace the pane's real thread.
+  # Not sessions: a subagent thread (e.g. Guardian, which reviews escalations), or an ephemeral fork,
+  # which has no transcript.
   tp="$(printf '%s' "$payload" | jq -r '.transcript_path // empty' 2>/dev/null || true)"
-  [ -f "$tp" ] && head -n1 "$tp" | jq -e '.payload.source | objects | has("subagent")' >/dev/null 2>&1 && exit 0
-  # One TUI can move to another thread (/new, /resume): its old thread's entry goes.
-  for f in "$BUS_REG"/*.json; do
+  [ -n "$tp" ] || exit 0
+  bus_codex_is_subagent "$tp" && exit 0
+  # A pane's own process can move to another thread (/new, /resume): its old thread's entry goes. Under
+  # the daemon, entries with this pid are other panes' sessions, so they stay.
+  bus_codex_is_daemon "$pid" || for f in "$BUS_REG"/*.json; do
     [ -e "$f" ] || continue
     [ "$(jq -r '.pid' "$f" 2>/dev/null)" = "$pid" ] && [ "$(jq -r '.harness // ""' "$f" 2>/dev/null)" = codex ] \
       && [ "$(jq -r '.sessionId' "$f" 2>/dev/null)" != "$sid" ] && rm -f "$f"

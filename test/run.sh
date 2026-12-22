@@ -385,8 +385,8 @@ has "relay: agy draft deferred"        "$(cat "$FT/log")" "someone is typing"
 rm -rf "$GD" "$FT" "$FR"
 
 # --- codex harness (Codex CLI TUI) ------------------------------------------------------------
-# Codex runs its hooks, and every command it runs outside its sandbox, as children of the pane's own
-# `codex` process (verified on 0.177.4); its shared `codex app-server` daemon is nobody's session.
+# Up to 0.177 Codex ran its hooks, and commands outside its sandbox, as children of the pane's own
+# `codex` process; from 0.179 one shared `codex app-server` daemon runs them all (tested further down).
 # The fake codex below runs each command it reads from a fifo as its child, so all share its pid.
 X="01a27000-0000-7000-8000-00000000c0de"; X2="01a27000-0000-7000-8000-00000000c0d2"; XD="$(mktemp -d)"
 export CODEX_HOME="$XD/home"; mkdir -p "$CODEX_HOME" "$XD/w/cxwork"
@@ -399,7 +399,7 @@ mkfifo "$XD/cmd"
 ( cd "$XD/w/cxwork"; PATH="$XF:$PATH" exec -a codex bash -c 'exec 3<>"$1"; while read -r c <&3; do eval "$c"; done' _ "$XD/cmd" ) & xp=$!; PIDS+=("$xp")
 incx(){ rm -f "$XD/done"; printf '%s; touch %s\n' "$1" "$XD/done" > "$XD/cmd"
   for _ in $(seq 100); do [ -e "$XD/done" ] && return 0; sleep 0.05; done; no "incx" "timeout: $1"; }
-xpay(){ jq -nc --arg s "$1" --arg c "$XD/w/cxwork" --arg e "${2:-SessionStart}" '{session_id:$s,cwd:$c,hook_event_name:$e,source:"startup"}' > "$XD/pay"; }
+xpay(){ jq -nc --arg s "$1" --arg c "$XD/w/cxwork" --arg e "${2:-SessionStart}" '{session_id:$s,cwd:$c,transcript_path:"/x/rollout.jsonl",hook_event_name:$e,source:"startup"}' > "$XD/pay"; }
 xreg(){ [ -f "$CLATTER_ROOT/registry/$1.json" ] && echo y || echo n; }
 xpay "$X"; incx "'$R/bus-hook-register.sh' < '$XD/pay' > '$XD/o1'"
 eq  "codex hook: registers harness=codex" "$(jq -r '.harness' "$CLATTER_ROOT/registry/$X.json")" codex
@@ -461,6 +461,37 @@ eq  "codex SessionEnd: own thread removed" "$(xreg "$X")" n
 ( CLATTER_NAME=cxanalyst exec -a codex sleep 600 ) & xp2=$!; PIDS+=("$xp2")
 "$R/bus-register.sh" --sessionid "$X" --pid "$xp2" --cwd /x/cx --mode manual --harness codex >/dev/null
 eq  "codex: CLATTER_NAME at launch wins"  "$(bus_display_name_of "$X")" cxanalyst
+# codex-cli 0.179: one `codex app-server` daemon runs every pane's hooks and commands
+mkfifo "$XD/dcmd"; printf 'exec 3<>"$1"; while read -r c <&3; do eval "$c"; done\n' > "$XD/app-server"
+( cd "$XD"; exec -a codex bash app-server "$XD/dcmd" ) & xd=$!; PIDS+=("$xd")
+ind(){ rm -f "$XD/ddone"; printf 'export CODEX_THREAD_ID=%s; %s; touch %s\n' "$1" "$2" "$XD/ddone" > "$XD/dcmd"
+  for _ in $(seq 200); do [ -e "$XD/ddone" ] && return 0; sleep 0.05; done; no "ind" "timeout: $2"; }
+D1=01a29000-0000-7000-8000-0000000000d1; D2=01a29000-0000-7000-8000-0000000000d2; D3=01a29000-0000-7000-8000-0000000000d3
+for d in $D1 $D2; do xpay $d; ind $d "'$R/bus-hook-register.sh' < '$XD/pay' >/dev/null"; done
+eq  "codex daemon: two panes both stay registered" "$(xreg $D1)$(xreg $D2)" yy
+eq  "codex daemon: entries share its pid" "$(jq -r .pid "$CLATTER_ROOT/registry/$D1.json" "$CLATTER_ROOT/registry/$D2.json" | uniq)" "$xd"
+for d in $D1 $D2; do ind $d "'$R/bus.sh' ask '$A' 'q from $d' >/dev/null 2>&1"
+  eq "codex daemon: sender is the calling thread (${d: -2})" "$(jq -r --arg b "q from $d" 'select(.body==$b)|.from_session' "$CLATTER_ROOT/mailbox/$A"/*.json)" "$d"; done
+jq -nc --arg s "$G" --arg c "$XD" '{session_id:$s,cwd:$c,transcript_path:null,hook_event_name:"SessionStart",source:"fork"}' > "$XD/pay"
+ind $G "'$R/bus-hook-register.sh' < '$XD/pay' > '$XD/og'"
+eq  "codex daemon: ephemeral fork not registered" "$(xreg "$G")$(cat "$XD/og")" n
+xpay $D2 SessionEnd; ind $D2 "'$R/bus-hook-deregister.sh' < '$XD/pay'"
+eq  "codex daemon: SessionEnd ends only its thread" "$(xreg $D1)$(xreg $D2)" yn
+ind "" "'$R/bus.sh' status > '$XD/od' 2>&1"
+has "codex daemon: no thread id -> nobody" "$(cat "$XD/od")" "not registered on the bus"
+mkdir -p "$CODEX_HOME/sessions/2026/12/21"
+roll(){ printf '{"type":"session_meta","payload":{"id":"%s","cwd":"/x/healed","source":%s}}\n' "$1" "$2" > "$CODEX_HOME/sessions/2026/12/21/rollout-2026-12-21T00-00-00-$1$3.jsonl"; }
+roll $D3 '"vscode"' _seg; roll "$G" '{"subagent":{"other":"guardian"}}' ""
+ind $D3 "'$R/bus.sh' status > '$XD/od' 2>&1"
+has "codex self-heal: a lost session rejoins" "$(cat "$XD/od")" "session $D3"
+eq  "codex self-heal: cwd from its rollout" "$(jq -r .cwd "$CLATTER_ROOT/registry/$D3.json")" /x/healed
+jq '.pid=1' "$CLATTER_ROOT/registry/$D3.json" > "$XD/t" && mv "$XD/t" "$CLATTER_ROOT/registry/$D3.json"
+ind $D3 "'$R/bus.sh' status >/dev/null 2>&1"
+eq  "codex self-heal: a stale pid is replaced" "$(jq -r .pid "$CLATTER_ROOT/registry/$D3.json")" "$xd"
+ind "$G" "'$R/bus.sh' status > '$XD/od' 2>&1"
+eq  "codex self-heal: not a subagent" "$(xreg "$G")" n
+out="$(CODEX_THREAD_ID=$D1 "$R/bus-recv.sh" 2>&1)"
+hasnt "codex: an inherited CODEX_THREAD_ID is no identity" "$out" "$D1"
 
 # relay wakes codex with `codex queue` (a fake codex on PATH records its args), never via tmux keys
 FR="$(mktemp -d)"; printf '#!/usr/bin/env bash\n[ -e "%s/hang" ] && sleep 5\nprintf "%%s\\n" "$@" >> "%s/queued"; exit "$(cat "%s/rc" 2>/dev/null || echo 0)"\n' "$XF" "$XF" "$XF" > "$XF/codex"

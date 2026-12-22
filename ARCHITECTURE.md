@@ -262,29 +262,36 @@ when `~/.gemini/config` exists. agy's hooks fail closed, so the script always ex
 
 ## Other harnesses: Codex CLI
 
-Facts from live probes on codex-cli 0.177.4. Each pane's TUI is a client of a shared
-`codex app-server` daemon. Codex runs its hooks, and every command it runs outside its sandbox, as
-children of the pane's own `codex` process. Sandboxed commands run in their own pid namespace: they
-see no host processes (so every peer looks dead) and can't write `~/.claude`.
+Facts from live probes on codex-cli 0.179.0. Each pane's TUI is a client of one shared
+`codex app-server` daemon, which runs every pane's hooks, and every command run outside the sandbox, as
+its own children. (Up to 0.177.4 they were children of the pane's own `codex` process; both work.)
+Sandboxed commands run in their own pid namespace: they see no host processes (so every peer looks
+dead) and can't write `~/.claude`.
 
-- **Identity.** `bus_find_self` stops at a `codex` process (harness `codex`). The daemon also matches,
-  but no entry ever holds its pid, so it is nobody's session. The key is the thread id, from the
-  SessionStart payload's `session_id`; `bus_self_sid` finds it as the codex entry holding that pid (as
-  for pi). Codex also sets `CODEX_THREAD_ID` on its commands, but identity never comes from an env var,
-  and inside the sandbox there's no host view anyway, so bus.sh must run outside it.
+- **Identity.** The key is the thread id. `bus_find_self` stops at a `codex` process, but the daemon's
+  pid is shared by every pane, so it can't say who is calling. Codex sets `CODEX_THREAD_ID` on each
+  command it launches; `bus_codex_thread` reads it from that command (codex's direct child, via
+  `/proc`), never from bus.sh's own env, which a Claude session started under Codex would inherit. It
+  counts only if that thread is registered. Without it, a pane's own `codex` process is looked up by pid
+  (as for pi), and the daemon is nobody.
 - **Registration.** `bus-hook-register.sh` from `~/.codex/hooks.json` (Claude-shaped, so `install.sh`
-  merges it with the same jq): harness `codex`, the TUI's pid and cwd, mode by `bus_agy_mode` (a
-  resumed thread keeps its saved mode, else classified like Claude). A TUI that moves to another thread
-  (`/new`, `/resume`) drops its old thread's entry. The note goes out as Claude-style
-  `additionalContext`. SessionEnd runs `bus-hook-deregister.sh`, which removes only the thread its
-  payload names. Subagent threads (Guardian, which reviews escalation requests, and spawned agents)
-  run in the same codex process: the register hook skips any thread whose rollout's first line says
-  `source.subagent` (codex-cli 0.179.0), so they never displace or end the pane's session. No self-heal: a session started
-  before the hooks joins on its next start or resume.
+  merges it with the same jq): harness `codex`, the codex process's pid, the payload's `session_id` and
+  cwd, mode by `bus_agy_mode` (a resumed thread keeps its saved mode, else classified like Claude; the
+  daemon has no tty, so under it that means manual). Entries under the daemon share its pid and never
+  evict each other; under a pane's own process, a new thread (`/new`, `/resume`) replaces the old one.
+  The note goes out as Claude-style `additionalContext`.
+- **Not sessions.** Subagent threads (Guardian, which reviews escalation requests, and spawned agents;
+  their rollout's first line says `source.subagent`) and ephemeral forks (no `transcript_path`) fire the
+  same hooks and are skipped.
+- **End.** SessionEnd removes only the thread its payload names. Codex sends it about a minute after the
+  thread closes, so a closed pane lingers in `/clat peers` that long.
+- **Self-heal.** Any `bus.sh` call from a thread with no entry, or one held by another pid (the daemon
+  restarted), registers it again, with the cwd from its rollout.
 - **Permissions.** Escalation needs the session's "Ask for approval" mode (or more). In a folder Codex hasn't trusted it auto-rejects escalation, so bus.sh can't run at all (seen live).
 - **Commands.** Codex has no custom slash commands, so `install.sh` adds a `clat` skill
   (`~/.codex/skills/clat`), invoked as `$clat <subcommand>`, with the same rules as `/clat`.
-- **Names.** `CLATTER_NAME` from the TUI's launch environment, else the last `thread_name` for the id
+- **Names.** `CLATTER_NAME` from the codex process's launch environment (the pane's; under the daemon it
+  doesn't reach Clatter, so rename the thread instead), else the last `thread_name` for the id
   in `$CODEX_HOME/session_index.jsonl`, else the cwd basename.
 - **Wake** (auto only). No keystrokes: the relay runs `codex queue --thread=<id> --message=<constant>`,
   where the constant is `clatter: new bus mail. Run (outside the sandbox): bash <scripts>/bus.sh recv — then answer any query it shows by running the reply command it gives.`, fixed per install. (Without the reply clause, a live Codex read a query and answered it in its pane but never sent the reply: Claude and agy get that instruction from their `/clat` command.)

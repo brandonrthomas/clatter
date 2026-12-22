@@ -104,9 +104,30 @@ bus_agy_lock_of_pid() {
 # This session's own sessionId: via its claude pid's Claude session file, else its registry entry.
 # Under pi (see bus_find_self) it's the registry entry the pi extension wrote for that pid. Under agy
 # it's the conversation id of the lock the agy process holds (so it needs no registry entry). Under
-# codex it's the entry its SessionStart hook wrote for that pid. (A command inside Codex's sandbox
-# has its own pid namespace, so it finds no codex ancestor and has no identity: bus.sh must run
-# outside that sandbox, where its commands are the pane codex process's children.)
+# codex it's the registered thread that ran the command (bus_codex_thread). (A command inside Codex's
+# sandbox has its own pid namespace, so it finds no codex ancestor and has no identity: bus.sh must
+# run outside that sandbox, where its commands are the codex process's children.)
+
+# The Codex thread that ran process $1, whose codex ancestor is $2. From codex-cli 0.179 one shared
+# `codex app-server` daemon runs every pane's hooks and commands, so its pid says nothing about which
+# session is calling. Codex puts CODEX_THREAD_ID on each command it launches; read it from that command
+# (codex's direct child), not from our own env, which another harness started under Codex would inherit.
+bus_codex_thread() {
+  local pid="$1" pp t
+  while pp="$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')"; [ -n "$pp" ] && [ "$pp" -gt 1 ]; do
+    if [ "$pp" = "$2" ]; then
+      t="$(tr '\0' '\n' 2>/dev/null < "/proc/$pid/environ" | sed -n 's/^CODEX_THREAD_ID=//p' | head -1)"
+      case "$t" in ''|*[!A-Za-z0-9_-]*) return 1 ;; esac
+      echo "$t"; return 0
+    fi
+    pid="$pp"
+  done
+  return 1
+}
+bus_codex_is_daemon() { local sub; read -r _ sub _ < <(ps -o args= -p "$1" 2>/dev/null) || true; [ "${sub:-}" = app-server ]; }
+# Subagent threads (Guardian, spawned agents) aren't sessions. $1 = the thread's rollout file.
+bus_codex_is_subagent() { head -n1 "$1" 2>/dev/null | jq -e '.payload.source | objects | has("subagent")' >/dev/null 2>&1; }
+
 bus_self_sid() {
   local self harness pid sid f
   self="$(bus_find_self "${1:-$$}" || true)"; [ -n "$self" ] || return 1
@@ -114,6 +135,13 @@ bus_self_sid() {
   if [ "$harness" = "agy" ]; then
     f="$(bus_agy_lock_of_pid "$pid")" || return 1
     basename "$f" .lock; return 0
+  fi
+  if [ "$harness" = "codex" ]; then
+    if sid="$(bus_codex_thread "${1:-$$}" "$pid")"; then
+      [ "$(jq -r '.harness // ""' "$BUS_REG/$sid.json" 2>/dev/null)" = codex ] || return 1
+      echo "$sid"; return 0
+    fi
+    bus_codex_is_daemon "$pid" && return 1   # shared by every pane: its pid can't say who's calling
   fi
   if [ "$harness" = "pi" ] || [ "$harness" = "codex" ]; then
     for f in "$BUS_REG"/*.json; do
