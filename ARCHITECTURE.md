@@ -276,8 +276,8 @@ dead) and can't write `~/.claude`.
   (as for pi), and the daemon is nobody.
 - **Registration.** `bus-hook-register.sh` from `~/.codex/hooks.json` (Claude-shaped, so `install.sh`
   merges it with the same jq): harness `codex`, the codex process's pid, the payload's `session_id` and
-  cwd, mode by `bus_agy_mode` (a resumed thread keeps its saved mode, else classified like Claude; the
-  daemon has no tty, so under it that means manual). Entries under the daemon share its pid and never
+  cwd, mode by `bus_agy_mode` (a resumed thread keeps its saved mode; else manual if the cwd matches
+  `manual-patterns`; else auto under the daemon, since the wake needs no pane). Entries under the daemon share its pid and never
   evict each other; under a pane's own process, a new thread (`/new`, `/resume`) replaces the old one.
   The note goes out as Claude-style `additionalContext`.
 - **Not sessions.** Subagent threads (Guardian, which reviews escalation requests, and spawned agents;

@@ -178,9 +178,8 @@ SessionStart/SessionEnd hooks to `~/.codex/hooks.json` (Codex asks you to trust 
 start), and a `$clat` skill (`~/.codex/skills/clat`): `$clat peers`, `$clat ask <name> …`, the
 same subcommands as `/clat`. The session registers at its first message, keyed by its thread id, and
 peers show it with a `[codex]`
-tag. From codex-cli 0.179 it registers **manual**: Codex runs hooks in a daemon shared by all panes, so
-Clatter can't see whether it's in tmux. Use `$clat mode auto` to let the relay wake it; a resumed
-thread keeps the mode it had. Its name is the thread's name, else the folder. The
+tag. It is **auto**, in tmux or not (the wake needs no pane), and **manual** when its folder matches
+`manual-patterns`; `$clat mode manual` turns wakes off, and a resumed thread keeps the mode it had. Its name is the thread's name, else the folder. The
 model uses `bash ~/.claude/clatter/scripts/bus.sh ask|send|recv …`, **outside Codex's sandbox**
 (inside it, bus.sh sees no other sessions and can't write), so Codex asks before each one; answer
 "don't ask again" once per subcommand. In a folder Codex hasn't trusted, it rejects that escalation outright; pick "Ask for approval" in

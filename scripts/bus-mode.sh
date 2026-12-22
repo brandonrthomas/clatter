@@ -41,4 +41,4 @@ jq --arg m "$want" '.mode=$m' "$f" > "$tmp" && mv "$tmp" "$f"
 save_mode
 echo "mode: $cur -> $want  (session $sid)"
 [ "$want" = manual ] && echo "  the relay will no longer wake this session — drain it yourself with /clat recv."
-[ "$want" = auto ]   && echo "  the relay may now wake this session (requires it to be in a tmux pane)."
+[ "$want" = auto ]   && echo "  the relay may now wake this session (Claude Code and agy: only in a tmux pane)."

@@ -365,6 +365,7 @@ bus_agy_screen_input_line() {
 bus_classify_mode() {
   local cwd="$1" pid="$2" tty pane
   bus_manual_pattern_match "$cwd" && { printf 'manual\n'; return 0; }
+  bus_codex_is_daemon "$pid" && { printf 'auto\n'; return 0; }   # woken by `codex queue`: needs no pane
   tty="$(bus_pid_to_tty "$pid" 2>/dev/null || true)"
   pane=""; [ -n "$tty" ] && pane="$(bus_tty_to_pane "$tty" 2>/dev/null || true)"
   [ -n "$pane" ] && printf 'auto\n' || printf 'manual\n'

@@ -470,6 +470,7 @@ D1=01a29000-0000-7000-8000-0000000000d1; D2=01a29000-0000-7000-8000-0000000000d2
 for d in $D1 $D2; do xpay $d; ind $d "'$R/bus-hook-register.sh' < '$XD/pay' >/dev/null"; done
 eq  "codex daemon: two panes both stay registered" "$(xreg $D1)$(xreg $D2)" yy
 eq  "codex daemon: entries share its pid" "$(jq -r .pid "$CLATTER_ROOT/registry/$D1.json" "$CLATTER_ROOT/registry/$D2.json" | uniq)" "$xd"
+eq  "codex daemon: auto by default" "$(jq -r .mode "$CLATTER_ROOT/registry/$D1.json")" auto
 for d in $D1 $D2; do ind $d "'$R/bus.sh' ask '$A' 'q from $d' >/dev/null 2>&1"
   eq "codex daemon: sender is the calling thread (${d: -2})" "$(jq -r --arg b "q from $d" 'select(.body==$b)|.from_session' "$CLATTER_ROOT/mailbox/$A"/*.json)" "$d"; done
 jq -nc --arg s "$G" --arg c "$XD" '{session_id:$s,cwd:$c,transcript_path:null,hook_event_name:"SessionStart",source:"fork"}' > "$XD/pay"
@@ -482,7 +483,10 @@ has "codex daemon: no thread id -> nobody" "$(cat "$XD/od")" "not registered on 
 mkdir -p "$CODEX_HOME/sessions/2026/12/21"
 roll(){ printf '{"type":"session_meta","payload":{"id":"%s","cwd":"/x/healed","source":%s}}\n' "$1" "$2" > "$CODEX_HOME/sessions/2026/12/21/rollout-2026-12-21T00-00-00-$1$3.jsonl"; }
 roll $D3 '"vscode"' _seg; roll "$G" '{"subagent":{"other":"guardian"}}' ""
+cp "$CLATTER_ROOT/manual-patterns" "$XD/mp" 2>/dev/null; echo '*/healed' >> "$CLATTER_ROOT/manual-patterns"
 ind $D3 "'$R/bus.sh' status > '$XD/od' 2>&1"
+rm -f "$CLATTER_ROOT/manual-patterns"; [ -f "$XD/mp" ] && mv "$XD/mp" "$CLATTER_ROOT/manual-patterns"
+eq  "codex daemon: manual-patterns still means manual" "$(jq -r .mode "$CLATTER_ROOT/registry/$D3.json")" manual
 has "codex self-heal: a lost session rejoins" "$(cat "$XD/od")" "session $D3"
 eq  "codex self-heal: cwd from its rollout" "$(jq -r .cwd "$CLATTER_ROOT/registry/$D3.json")" /x/healed
 jq '.pid=1' "$CLATTER_ROOT/registry/$D3.json" > "$XD/t" && mv "$XD/t" "$CLATTER_ROOT/registry/$D3.json"
