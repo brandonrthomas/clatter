@@ -125,6 +125,19 @@ bus_codex_thread() {
   return 1
 }
 bus_codex_is_daemon() { local sub; read -r _ sub _ < <(ps -o args= -p "$1" 2>/dev/null) || true; [ "${sub:-}" = app-server ]; }
+# Thread $1's rollout (its log): the one written last, as a long thread has several.
+bus_codex_rollout() {
+  find "${CODEX_HOME:-$HOME/.codex}/sessions" \( -name "rollout-*-$1.jsonl" -o -name "rollout-*-$1_*.jsonl" \) \
+    -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -1 | cut -d' ' -f2-
+}
+# Is thread $1 in the middle of a turn? Only a clear yes counts: no log, or one silent for 30 minutes
+# (a crash, or a very long command), is a no.
+bus_codex_mid_turn() {
+  local f last; f="$(bus_codex_rollout "$1")"
+  [ -n "$f" ] && [ -n "$(find "$f" -mmin -30 2>/dev/null)" ] || return 1
+  last="$(tac "$f" 2>/dev/null | grep -am1 -oE '"payload":\{"type":"(task_started|task_complete|turn_aborted)"' || true)"
+  case "$last" in *task_started*) return 0 ;; *) return 1 ;; esac
+}
 # Subagent threads (Guardian, spawned agents) aren't sessions. $1 = the thread's rollout file.
 bus_codex_is_subagent() { head -n1 "$1" 2>/dev/null | jq -e '.payload.source | objects | has("subagent")' >/dev/null 2>&1; }
 

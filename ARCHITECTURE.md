@@ -295,6 +295,10 @@ dead) and can't write `~/.claude`.
   in `$CODEX_HOME/session_index.jsonl`, else the cwd basename.
 - **Wake** (auto only). No keystrokes: the relay runs `codex queue --thread=<id> --message=<constant>`,
   where the constant is `clatter: new bus mail. Run (outside the sandbox): bash <scripts>/bus.sh recv — then answer any query it shows by running the reply command it gives.`, fixed per install. (Without the reply clause, a live Codex read a query and answered it in its pane but never sent the reply: Claude and agy get that instruction from their `/clat` command.)
+  It is queued only between turns: Codex can't take a queued message back, and a session often reads
+  its mail itself before the turn ends, which left a wake with nothing to read. `bus_codex_mid_turn`
+  looks for a `task_started` with no `task_complete` or `turn_aborted` after it in the thread's rollout;
+  no rollout, or one silent for 30 minutes, counts as idle, so mail is never held for good.
   Codex runs it as the thread's next turn once idle: after a running turn (not as a steer), never into
   the user's draft, which stays in the box. To a closed thread it's stored and runs on resume, so the
   relay queues only for a live pid. `codex queue` runs under `timeout 30` (`CLATTER_CODEX_TIMEOUT`), since it holds the wake lock every session shares. A queued wake reads all mail when it runs, so the relay drops

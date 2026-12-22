@@ -270,7 +270,8 @@ hooks files, are backed up before every change.
   at once. A session joins at its first message, or at its next `bus.sh` call if it
   was running before the install. A closed session stays listed for about a minute, until Codex ends its
   thread. A Codex wake queued while its thread is closed runs when the thread is next
-  resumed; the relay queues at most one wake at a time.
+  resumed; the relay queues at most one wake at
+  a time, and none during a turn: it waits for the turn to end and wakes the session only if mail is still unread.
 - A message arriving while you're typing in the target pane waits until your input line is empty
   again (send or clear your draft). Likewise, it waits while that pane is scrolled back in tmux
   copy mode.

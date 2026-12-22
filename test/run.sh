@@ -505,6 +505,19 @@ xrelay(){ rm -f "$XF/queued"; CLATTER_ROOT="$FR" PATH="$XF:$PATH" CLATTER_RELAY_
 mkdir -p "$FR/registry" "$FR/mailbox/$X"
 jq -n --arg s "$X" --argjson pid "$xp" '{sessionId:$s,pid:$pid,machine:"m",cwd:"/x",mode:"auto",harness:"codex"}' > "$FR/registry/$X.json"
 echo '{}' > "$FR/mailbox/$X/1-a.json"
+mkdir -p "$CODEX_HOME/sessions/x"; TF="$CODEX_HOME/sessions/x/rollout-2026-12-21T00-00-00-$X.jsonl"
+turn(){ printf '{"type":"event_msg","payload":{"type":"%s"}}\n' "$1" >> "$TF"; }
+turn task_complete; turn task_started; echo '{"type":"response_item","payload":{"type":"message","text":"\"payload\":{\"type\":\"task_complete\""}}' >> "$TF"
+eq  "relay codex: no wake mid-turn"       "$(xrelay)" ""
+has "relay codex: mid-turn is deferred"   "$(cat "$XF/log")" "deferred '$X': codex is mid-turn"
+mv "$FR/mailbox/$X/1-a.json" "$XF/held.json"; turn task_complete
+eq  "relay codex: read during the turn -> no wake after it" "$(xrelay)" ""
+mv "$XF/held.json" "$FR/mailbox/$X/1-a.json"
+turn task_started; turn turn_aborted
+eq  "relay codex: an interrupted turn is over" "$(bus_codex_mid_turn "$X" && echo busy || echo idle)" idle
+turn task_started; touch -d '31 minutes ago' "$TF"
+eq  "relay codex: a turn silent for 30 min doesn't hold mail" "$(bus_codex_mid_turn "$X" && echo busy || echo idle)" idle
+turn task_complete; rm -rf "$FR/.deferred" "$XF/log"
 q="$(xrelay)"
 eq  "relay codex: queues for its thread"  "$(printf '%s' "$q" | head -2 | tr '\n' ' ')" "queue --thread=$X "
 has "relay codex: fixed wake text"        "$q" "--message=clatter: new bus mail. Run (outside the sandbox): bash "

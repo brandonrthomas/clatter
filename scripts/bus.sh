@@ -43,7 +43,7 @@ case "$(bus_find_self "$$" 2>/dev/null || true)" in
     _sh_pid="$(bus_find_self "$$")"; _sh_pid="${_sh_pid#* }"
     if _sh_sid="$(bus_codex_thread "$$" "$_sh_pid")" \
        && [ "$(jq -r '.pid' "$BUS_REG/$_sh_sid.json" 2>/dev/null || true)" != "$_sh_pid" ]; then
-      _sh_roll="$(find "${CODEX_HOME:-$HOME/.codex}/sessions" \( -name "rollout-*-$_sh_sid.jsonl" -o -name "rollout-*-${_sh_sid}_*.jsonl" \) -print -quit 2>/dev/null || true)"
+      _sh_roll="$(bus_codex_rollout "$_sh_sid" || true)"
       if [ -n "$_sh_roll" ] && ! bus_codex_is_subagent "$_sh_roll"; then
         _sh_cwd="$(head -n1 "$_sh_roll" | jq -r '.payload.cwd // empty' 2>/dev/null || true)"; _sh_cwd="${_sh_cwd:-$(pwd)}"
         "$DIR/bus-register.sh" --sessionid "$_sh_sid" --pid "$_sh_pid" --cwd "$_sh_cwd" \

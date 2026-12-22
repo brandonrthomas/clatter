@@ -58,6 +58,9 @@ wake_locked() {
   bus_alive "$pid" || { log "'$target' pid $pid dead; pruning entry"; rm -f "$reg"; undefer "$target"; return; }
   if [ -z "$SCREEN" ]; then   # codex
     set -- "$BUS_MBX/$target"/*.json; [ -e "$1" ] || { undefer "$target"; return; }
+    # A queued message can't be taken back, and a session often reads its mail itself before its turn
+    # ends, which would leave a wake (a paid turn) with nothing to read. So queue only between turns.
+    if bus_codex_mid_turn "$target"; then defer "$target" "codex is mid-turn; waking it after the turn if mail is still unread"; return; fi
     # A queued wake reads ALL mail when it runs, so don't queue another (each is a paid turn) until
     # bus-recv.sh clears the marker. shortcut: a marker over an hour old is presumed lost, so a turn
     # running past an hour can get one duplicate wake.
